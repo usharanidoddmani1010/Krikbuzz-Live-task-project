@@ -2,7 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { io, Socket } from 'socket.io-client';
 import { readSnapshot, saveSnapshot, type Snapshot } from './offline';
 
-export const api = (import.meta.env.VITE_API_URL || 'http://localhost:4000').trim().replace(/\/+$/, '');
+export const api = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD && typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000')
+).trim().replace(/\/+$/, '');
 export type User = { id: string; email: string; name: string; role: 'fan' | 'admin' };
 export type Extras = { wide: number; noBall: number; bye: number; legBye: number };
 export type Match = Snapshot['match'] & {

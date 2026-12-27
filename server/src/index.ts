@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 dotenv.config({ path: resolve(fileURLToPath(new URL('.', import.meta.url)), '../../.env') });
@@ -28,15 +29,31 @@ import {
 dns.setServers(['8.8.8.8', '8.8.4.4']);
 
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 const rawOrigin = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
-const allowedOrigins = rawOrigin.split(',').map(item => item.trim().replace(/\/+$/, '')).filter(Boolean);
-const corsOrigin: cors.CorsOptions['origin'] = (requestOrigin, callback) => {
-  if (!requestOrigin) return callback(null, true);
+const allowedOrigins = Array.from(new Set([
+  ...rawOrigin.split(','),
+  process.env.RENDER_EXTERNAL_URL || '',
+].map(item => item.trim().replace(/\/+$/, '')).filter(Boolean)));
+const isAllowedOrigin = (requestOrigin: string | undefined, requestHost?: string) => {
+  if (!requestOrigin) return true;
   const normalized = requestOrigin.trim().replace(/\/+$/, '');
-  return callback(null, allowedOrigins.includes('*') || allowedOrigins.includes(normalized));
+  if (allowedOrigins.includes('*') || allowedOrigins.includes(normalized)) return true;
+  if (requestHost) {
+    try {
+      if (new URL(normalized).host === requestHost) return true;
+    } catch { /* ignore invalid origin header */ }
+  }
+  return false;
 };
-app.use(cors({ origin: corsOrigin, credentials: true }));
+const corsOrigin: cors.CorsOptions['origin'] = (requestOrigin, callback) =>
+  callback(null, isAllowedOrigin(requestOrigin));
+app.use(cors((req, callback) => {
+  const requestOrigin = req.header('origin');
+  const requestHost = req.header('host');
+  callback(null, { origin: isAllowedOrigin(requestOrigin, requestHost), credentials: true });
+}));
 app.use(express.json({ limit: '32kb' }));
 app.use('/api', rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false, skip: req => req.path === '/health' }));
 
@@ -507,6 +524,16 @@ app.post('/api/matches/:id/control', auth, admin, async (req, res) => {
   io.to(matchId).emit('score', publicScore(updated));
   res.json({ match: updated });
 });
+
+const clientDist = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../client/dist');
+const clientIndex = resolve(clientDist, 'index.html');
+if (existsSync(clientDist) && existsSync(clientIndex)) {
+  app.use(express.static(clientDist));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/ws')) return next();
+    return res.sendFile(clientIndex);
+  });
+}
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Request failed:', (err as Error)?.message || 'unknown error');
