@@ -1,6 +1,0 @@
-{
-  "name": "Krikbuzz Live",
-  "description": "Real-time cricket live-score broadcast platform with ball-by-ball simulation, predictions, live chat, leaderboard, AI cricket assistant, and PWA offline support.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
